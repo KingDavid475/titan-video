@@ -1,0 +1,51 @@
+name: Render Titan
+on: workflow_dispatch
+env:
+  BL: https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get Blender and sky
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6
+          curl -fsSL $BL | tar -xJ
+          curl -fsSL -o hdri.hdr https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/venice_sunset_2k.hdr || rm -f hdri.hdr
+      - name: Render frames
+        run: |
+          ./blender-4.2.3-linux-x64/blender -b --python-exit-code 1 -P scene.py -- --job ${{ matrix.job }} --jobs 20 --width 720 --samples 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frames-${{ matrix.job }}
+          path: out/
+          retention-days: 3
+  assemble:
+    needs: render
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: frames-*
+          path: out
+          merge-multiple: true
+      - name: Join frames, sound and colour grade
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          test $(ls out/*.png | wc -l) -eq 465
+          ffmpeg -framerate 30 -pattern_type glob -i 'out/*.png' -i robot_video_audio.m4a \
+            -filter_complex "[0:v]eq=contrast=1.07:saturation=1.12:gamma=0.98,unsharp=5:5:0.4,vignette=PI/6[v];[1:a]atrim=0:8.5,asetpts=N/SR/TB[a1];[1:a]atrim=28.5:35.5,asetpts=N/SR/TB[a2];[a1][a2]concat=n=2:v=0:a=1[a]" \
+            -map "[v]" -map "[a]" -c:v libx264 -crf 17 -preset slow -pix_fmt yuv420p -c:a aac -b:a 192k titan_test.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: titan-test-video
+          path: titan_test.mp4
+          
