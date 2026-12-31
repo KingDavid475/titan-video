@@ -1,7 +1,5 @@
 name: Render Titan
 on: workflow_dispatch
-env:
-  BL: https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz
 jobs:
   render:
     runs-on: ubuntu-24.04
@@ -12,15 +10,18 @@ jobs:
         job: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
       - name: Get Blender and sky
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libxkbcommon0 libsm6
-          curl -fsSL $BL | tar -xJ
+          sudo apt-get install -y -qq libxi6 libxxf86vm1 libxfixes3 libxrender1 libgl1 libegl1 libxkbcommon0 libsm6
+          pip install -q bpy==4.2.0
           curl -fsSL -o hdri.hdr https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/venice_sunset_2k.hdr || rm -f hdri.hdr
+          python -c "import bpy; print(bpy.app.version_string)"
       - name: Render frames
-        run: |
-          ./blender-4.2.3-linux-x64/blender -b --python-exit-code 1 -P scene.py -- --job ${{ matrix.job }} --jobs 20 --width 720 --samples 40
+        run: python scene.py -- --job ${{ matrix.job }} --jobs 20 --width 720 --samples 40
       - uses: actions/upload-artifact@v4
         if: always()
         with:
